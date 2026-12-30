@@ -4,6 +4,9 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -32,6 +35,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "web_host": "127.0.0.1",
     "web_port": 20129,
     "flush_interval": 10,
+    "silent_mode": True,
     "direct_keywords": ["direct", "直连", "国内"],
     "reject_keywords": ["reject", "block", "拦截", "广告"],
     "fallback_keywords": ["漏网之鱼", "final", "match", "fallback"],
@@ -141,6 +145,7 @@ def save_local_settings(payload: dict[str, Any]) -> dict[str, Any]:
         "web_host": "127.0.0.1",
         "web_port": web_port,
         "flush_interval": flush_interval,
+        "silent_mode": bool(payload.get("silent_mode", current.get("silent_mode", True))),
         "direct_keywords": _normalize_kw(payload.get("direct_keywords", current["direct_keywords"]), DEFAULT_SETTINGS["direct_keywords"]),
         "reject_keywords": _normalize_kw(payload.get("reject_keywords", current["reject_keywords"]), DEFAULT_SETTINGS["reject_keywords"]),
         "fallback_keywords": _normalize_kw(payload.get("fallback_keywords", current["fallback_keywords"]), DEFAULT_SETTINGS["fallback_keywords"]),
@@ -313,12 +318,94 @@ def get_sanitized_settings() -> dict[str, Any]:
         "web_host": "127.0.0.1",
         "web_port": local["web_port"],
         "flush_interval": local["flush_interval"],
+        "silent_mode": bool(local.get("silent_mode", True)),
+        "system": get_autostart_status(),
         "direct_keywords": local["direct_keywords"],
         "reject_keywords": local["reject_keywords"],
         "fallback_keywords": local["fallback_keywords"],
         "aliases_count": len(aliases),
         "aliases_path_exists": LOCAL_ALIASES_PATH.exists(),
     }
+
+
+def get_startup_shortcut_path() -> Path | None:
+    if os.name != "nt":
+        return None
+    appdata = os.environ.get("APPDATA", "")
+    if not appdata:
+        return None
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "ProxyTrafficLens.lnk"
+
+
+def _find_python_executable(silent: bool = True) -> str:
+    target_name = "pythonw.exe" if silent else "python.exe"
+    sibling = Path(sys.executable).parent / target_name
+    if sibling.is_file():
+        return str(sibling)
+    found = shutil.which(target_name)
+    if found:
+        return found
+    return sys.executable
+
+
+def get_autostart_status(shortcut_path: Path | None = None) -> dict[str, Any]:
+    target = shortcut_path if shortcut_path is not None else get_startup_shortcut_path()
+    exe_name = Path(sys.executable).name
+    return {
+        "supported": os.name == "nt",
+        "enabled": bool(target and target.is_file()),
+        "shortcut_path": str(target) if target else "",
+        "running_silent": os.name == "nt" and exe_name.lower() == "pythonw.exe",
+        "executable": exe_name,
+    }
+
+
+def set_autostart(
+    enabled: bool,
+    silent_mode: bool = True,
+    port: int = 20129,
+    shortcut_path: Path | None = None,
+) -> dict[str, Any]:
+    target = shortcut_path if shortcut_path is not None else get_startup_shortcut_path()
+    if target is None or (os.name != "nt" and shortcut_path is None):
+        return {"ok": False, "error": "Windows autostart only"}
+
+    if not enabled:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "enabled": False, "shortcut_path": str(target)}
+
+    py_exe = _find_python_executable(silent=silent_mode)
+    collector = str(APP_DIR / "collector.py")
+    args = f'-X utf8 "{collector}" --web --port {int(port)}'
+    win_style = 7 if silent_mode else 1
+
+    def _ps_quote(s: str) -> str:
+        return "'" + s.replace("'", "''") + "'"
+
+    ps_script = (
+        "$ws = New-Object -ComObject WScript.Shell; "
+        f"$sc = $ws.CreateShortcut({_ps_quote(str(target))}); "
+        f"$sc.TargetPath = {_ps_quote(py_exe)}; "
+        f"$sc.Arguments = {_ps_quote(args)}; "
+        f"$sc.WorkingDirectory = {_ps_quote(str(APP_DIR))}; "
+        f"$sc.WindowStyle = {win_style}; "
+        "$sc.Description = 'Proxy Traffic Lens background collector and dashboard'; "
+        "$sc.Save()"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        timeout=10,
+    )
+    if res.returncode != 0:
+        err = res.stderr.decode("mbcs", errors="replace").strip() or "Failed to create startup shortcut"
+        return {"ok": False, "error": err}
+    return {"ok": True, "enabled": True, "silent_mode": silent_mode, "shortcut_path": str(target)}
 
 
 def load_rule_aliases(path: Path | None = None) -> list[dict[str, Any]]:

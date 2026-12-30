@@ -16,7 +16,8 @@ An ultra-lightweight local traffic analytics dashboard for **sing-box** and **Mi
   - Warm pearl-ivory gallery canvas with diffused botanical jade, ultramarine, and ochre washes refracting behind translucent glass (Light default + Obsidian Dark toggle)
   - **Serif display numerals** paired with clean sans `tabular-nums` data UI, instant Chinese / English switch
   - Rock-steady 3-column floating header: **`Day / 7D / 30D / Month` pill stays dead-center with zero horizontal shift**, paired with an always-mounted date capsule & calendar popover
-  - **Unboxed hero + interactive Flow Prism stage**: massive serif total figure, spectrum flow bar, and half-screen **3-column Flow Sankey** with hover path spotlight and click-to-drilldown rules
+  - **Unboxed hero + interactive Flow Prism stage**: background **spring-physics dot-matrix particle `01`/code data stream** (repels smoothly on mouse glide and snaps back elastically); foreground massive serif total figure, spectrum flow bar, and half-screen **3-column Flow Sankey** with hover path spotlight and click-to-drilldown rules
+  - **In-app Windows autostart & silent mode toggles** inside the Settings sheet (headless `pythonw.exe` by default, no admin required)
   - **Floating bottom frosted Dock** switching smoothly across `Flow Lens`, `Rules`, `Trends`, and `Domains`
 - **Rule Optimization & Export**:
   - Click any rule row to drill down into top domains, processes, and raw matching rule

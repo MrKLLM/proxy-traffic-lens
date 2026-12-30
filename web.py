@@ -17,12 +17,14 @@ from config import (
     APP_DIR,
     DEFAULT_DB_PATH,
     DEFAULT_SETTINGS,
+    get_autostart_status,
     get_sanitized_settings,
     load_local_settings,
     load_runtime_config,
     normalize_controller,
     parse_external_config,
     save_local_settings,
+    set_autostart,
     test_api_connection,
 )
 from storage import TrafficDB, resolve_range
@@ -248,9 +250,29 @@ def _make_handler(db: TrafficDB, state: Any | None, logger: logging.Logger | Non
 
             try:
                 if path == "/api/settings":
-                    save_local_settings(body)
+                    saved = save_local_settings(body)
+                    autostart_err = ""
+                    if "autostart_enabled" in body:
+                        res = set_autostart(
+                            bool(body["autostart_enabled"]),
+                            silent_mode=bool(saved.get("silent_mode", True)),
+                            port=int(saved.get("web_port", 20129)),
+                        )
+                        if not res.get("ok"):
+                            autostart_err = str(res.get("error") or "Autostart update failed")
+                    elif get_autostart_status().get("enabled") and ("silent_mode" in body or "web_port" in body):
+                        res = set_autostart(
+                            True,
+                            silent_mode=bool(saved.get("silent_mode", True)),
+                            port=int(saved.get("web_port", 20129)),
+                        )
+                        if not res.get("ok"):
+                            autostart_err = str(res.get("error") or "Autostart update failed")
                     if state is not None:
                         state.request_reload()
+                    if autostart_err:
+                        self._send_json({"ok": False, "error": autostart_err, "settings": get_sanitized_settings()}, status=400)
+                        return
                     self._send_json({"ok": True, "settings": get_sanitized_settings()})
                     return
 

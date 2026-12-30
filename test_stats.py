@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from collector import CollectorState, DeltaTracker
-from config import DEFAULT_SETTINGS, classify_connection, save_local_settings
+from config import DEFAULT_SETTINGS, classify_connection, get_autostart_status, save_local_settings, set_autostart
 from storage import TrafficDB
 from web import create_web_server
 
@@ -225,6 +225,17 @@ class TestWebServer(unittest.TestCase):
                             data = json.loads(r.read().decode("utf-8"))
                             self.assertNotIn("secret", data)
                             self.assertIn("has_secret", data)
+                            self.assertIn("silent_mode", data)
+                            self.assertIn("system", data)
+                            self.assertIn("enabled", data["system"])
+
+                # Autostart helper with isolated temp shortcut path
+                tmp_lnk = Path(td) / "ProxyTrafficLens.lnk"
+                tmp_lnk.write_bytes(b"dummy")
+                self.assertTrue(get_autostart_status(shortcut_path=tmp_lnk)["enabled"])
+                res_off = set_autostart(False, shortcut_path=tmp_lnk)
+                self.assertTrue(res_off["ok"])
+                self.assertFalse(tmp_lnk.exists())
 
                 # Reject foreign Origin on POST
                 req = urllib.request.Request(

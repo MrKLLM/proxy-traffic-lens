@@ -7,6 +7,7 @@
   "web_host": "127.0.0.1",
   "web_port": 20129,
   "flush_interval": 10,
+  "silent_mode": true,
   "direct_keywords": ["direct", "直连", "国内"],
   "reject_keywords": ["reject", "block", "拦截", "广告"],
   "fallback_keywords": ["漏网之鱼", "final", "match", "fallback"]

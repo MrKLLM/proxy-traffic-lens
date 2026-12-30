@@ -1,0 +1,1441 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proxy Traffic Lens</title>
+<style>
+  :root {
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --bg: #09090b;
+    --surface: #111216;
+    --surface-elevated: #171920;
+    --surface-hover: #1b1e27;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --text-dim: #71717a;
+    --direct: #10b981;
+    --direct-soft: rgba(16, 185, 129, 0.14);
+    --proxy: #3b82f6;
+    --proxy-soft: rgba(59, 130, 246, 0.14);
+    --fallback: #f59e0b;
+    --fallback-soft: rgba(245, 158, 11, 0.14);
+    --reject: #f43f5e;
+    --reject-soft: rgba(244, 63, 94, 0.14);
+    --accent-bg: #f4f4f5;
+    --accent-text: #09090b;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-theme="light"] {
+    --bg: #f8f9fb;
+    --surface: #ffffff;
+    --surface-elevated: #f3f4f6;
+    --surface-hover: #eef0f4;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-dim: #64748b;
+    --direct: #047857;
+    --direct-soft: rgba(4, 120, 87, 0.10);
+    --proxy: #1d4ed8;
+    --proxy-soft: rgba(29, 78, 216, 0.10);
+    --fallback: #b45309;
+    --fallback-soft: rgba(180, 83, 9, 0.11);
+    --reject: #be123c;
+    --reject-soft: rgba(190, 18, 60, 0.10);
+    --accent-bg: #0f172a;
+    --accent-text: #ffffff;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.16);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  body { min-height: 100vh; overflow-x: hidden; transition: background-color 180ms var(--ease), color 180ms var(--ease); }
+
+  .num { font-variant-numeric: tabular-nums; }
+  button, input, select { font-family: inherit; font-size: 13px; color: inherit; }
+
+  /* Sticky Top Header */
+  .header {
+    position: sticky; top: 0; z-index: 30;
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-inner {
+    max-width: 1380px; margin: 0 auto; padding: 12px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-wrap: nowrap;
+  }
+  .brand-group { display: flex; align-items: center; gap: 18px; min-width: 0; }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 16px; font-weight: 650; letter-spacing: -0.025em; white-space: nowrap;
+  }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px;
+    background: linear-gradient(135deg, var(--direct) 0%, var(--proxy) 100%);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .live-strip {
+    display: flex; align-items: center; gap: 12px; padding-left: 16px;
+    border-left: 1px solid var(--border); min-width: 0;
+  }
+  .conn-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); white-space: nowrap; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); flex-shrink: 0; }
+  .status-dot.ok { background: var(--direct); box-shadow: 0 0 0 3px var(--direct-soft); }
+  .status-dot.err { background: var(--reject); box-shadow: 0 0 0 3px var(--reject-soft); }
+  .spark-wrap { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .spark-svg { width: 92px; height: 24px; display: block; overflow: visible; }
+  .speed-readout { font-size: 13px; color: var(--text-muted); display: flex; gap: 10px; white-space: nowrap; }
+  .speed-direct { color: var(--direct); font-weight: 550; }
+  .speed-proxy { color: var(--proxy); font-weight: 550; }
+
+  .header-controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .segmented {
+    display: inline-flex; background: var(--surface-elevated); padding: 3px;
+    border-radius: var(--radius-sm); border: 1px solid var(--border); gap: 2px;
+  }
+  .seg-btn {
+    border: 0; background: transparent; padding: 4px 10px; border-radius: 6px;
+    font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; white-space: nowrap;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+
+  .date-nav { display: inline-flex; align-items: center; gap: 2px; }
+  .date-input {
+    height: 30px; padding: 0 8px; border-radius: var(--radius-sm);
+    background: var(--surface); border: 1px solid var(--border); font-size: 13px;
+    color: var(--text); outline: none;
+  }
+  .date-input:focus { border-color: var(--border-strong); }
+
+  .icon-btn {
+    height: 30px; min-width: 30px; padding: 0 8px; border-radius: var(--radius-sm);
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+  }
+  .icon-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); }
+
+  /* Main Container */
+  .container { max-width: 1380px; margin: 0 auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* KPI Row */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; box-shadow: var(--shadow-sm);
+    transition: background-color 180ms var(--ease), border-color 180ms var(--ease);
+  }
+  .kpi-label { font-size: 13px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .kpi-value { font-size: 26px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; margin-bottom: 10px; }
+  .kpi-sub { font-size: 13px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .progress-track { height: 5px; width: 100%; border-radius: 999px; background: var(--surface-elevated); overflow: hidden; margin-top: 10px; }
+  .progress-fill { height: 100%; border-radius: 999px; transition: width 260ms var(--ease); }
+  .fill-direct { background: var(--direct); }
+  .fill-proxy { background: var(--proxy); }
+  .fill-fallback { background: var(--fallback); }
+  .fill-reject { background: var(--reject); }
+  .kpi-card-clickable { cursor: pointer; }
+  .kpi-card-clickable:hover { border-color: var(--fallback); }
+  .link-hint { color: var(--fallback); font-weight: 500; }
+
+  /* Analytics Row */
+  .charts-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 14px; }
+  .chart-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+  .chart-legend { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--text-muted); }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-swatch { width: 8px; height: 8px; border-radius: 2px; }
+  .bar-chart-wrap { position: relative; width: 100%; height: 220px; }
+  .bar-chart-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .bar-col { cursor: pointer; transition: opacity 140ms var(--ease); }
+  .bar-col:hover rect.bar-seg { opacity: 0.85; }
+  .chart-tooltip {
+    position: fixed; z-index: 60; pointer-events: none; opacity: 0;
+    background: var(--surface-elevated); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); padding: 9px 12px; font-size: 13px;
+    box-shadow: var(--shadow-lg); min-width: 170px;
+    transition: opacity 120ms var(--ease);
+  }
+  .chart-tooltip.show { opacity: 1; }
+  .tt-row { display: flex; justify-content: space-between; gap: 14px; margin-top: 3px; color: var(--text-muted); }
+  .tt-row strong { color: var(--text); font-weight: 550; }
+
+  /* Donut */
+  .donut-layout { display: flex; align-items: center; justify-content: center; gap: 24px; min-height: 220px; flex-wrap: wrap; }
+  .donut-svg-wrap { position: relative; width: 168px; height: 168px; flex-shrink: 0; }
+  .donut-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none;
+  }
+  .donut-pct { font-size: 26px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.1; }
+  .donut-cap { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+  .donut-stats { display: flex; flex-direction: column; gap: 12px; min-width: 140px; flex: 1; }
+  .donut-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .donut-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .donut-row-label { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
+  .donut-row-val { font-size: 13px; font-weight: 600; text-align: right; }
+
+  /* Tabs & Workspace */
+  .workspace-card { padding: 0; overflow: hidden; }
+  .workspace-toolbar {
+    padding: 14px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .toolbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .search-input {
+    height: 30px; width: 200px; padding: 0 10px; border-radius: var(--radius-sm);
+    background: var(--surface-elevated); border: 1px solid var(--border); color: var(--text); outline: none;
+    transition: border-color 150ms var(--ease);
+  }
+  .search-input:focus { border-color: var(--border-strong); }
+  .search-input::placeholder { color: var(--text-dim); }
+
+  .table-scroll { width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  table { width: 100%; border-collapse: collapse; min-width: 720px; }
+  th {
+    text-align: left; font-size: 13px; font-weight: 500; color: var(--text-muted);
+    padding: 10px 16px; border-bottom: 1px solid var(--border); white-space: nowrap;
+    background: var(--surface);
+  }
+  th.r, td.r { text-align: right; }
+  td { padding: 11px 16px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr.clickable { cursor: pointer; transition: background-color 130ms var(--ease); }
+  tbody tr.clickable:hover { background: var(--surface-hover); }
+  tbody tr.selected { background: var(--surface-elevated); }
+
+  .rule-name { font-weight: 550; color: var(--text); }
+  .flow-tag {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 500;
+    padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+  }
+  .flow-direct { color: var(--direct); background: var(--direct-soft); }
+  .flow-proxy { color: var(--proxy); background: var(--proxy-soft); }
+  .flow-fallback { color: var(--fallback); background: var(--fallback-soft); }
+  .flow-reject { color: var(--reject); background: var(--reject-soft); }
+
+  .share-cell { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .mini-bar { width: 64px; height: 5px; background: var(--surface-elevated); border-radius: 999px; overflow: hidden; flex-shrink: 0; }
+  .mini-bar-fill { height: 100%; border-radius: 999px; }
+
+  .two-col-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 0; }
+  .split-pane { padding: 0; }
+  .split-pane:first-child { border-right: 1px solid var(--border); }
+  .split-title { padding: 12px 20px; font-size: 13px; font-weight: 600; color: var(--text-muted); border-bottom: 1px solid var(--border); margin: 0; }
+  .two-col-split table { min-width: 0; }
+
+  .copy-actions { display: inline-flex; align-items: center; gap: 4px; }
+  .copy-btn {
+    border: 1px solid var(--border); background: transparent; color: var(--text-muted);
+    padding: 2px 7px; border-radius: 5px; font-size: 12px; cursor: pointer; white-space: nowrap;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .copy-btn:hover { background: var(--surface-elevated); color: var(--text); border-color: var(--border-strong); }
+
+  .empty-state { padding: 48px 24px; text-align: center; color: var(--text-muted); font-size: 14px; }
+
+  /* Drawer (Drilldown & Settings) */
+  .drawer-backdrop {
+    position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, 0.45);
+    opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease);
+  }
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 50;
+    background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg);
+    transform: translateX(100%); transition: transform 220ms var(--ease);
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .drawer-title { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: -0.015em; }
+  .drawer-sub { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
+  .drawer-body { padding: 18px 20px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 16px; }
+  .drawer-foot {
+    padding: 14px 20px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .raw-rule-box {
+    background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 10px 12px; font-size: 12px; color: var(--text-muted); word-break: break-all; max-height: 120px; overflow-y: auto;
+  }
+  details summary { cursor: pointer; font-size: 13px; color: var(--text-muted); user-select: none; }
+  details[open] summary { margin-bottom: 8px; }
+
+  /* Form */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 13px; font-weight: 500; color: var(--text); }
+  .field-hint { font-size: 12px; color: var(--text-dim); }
+  .input, .select {
+    height: 36px; padding: 0 11px; border-radius: var(--radius-sm);
+    background: var(--surface-elevated); border: 1px solid var(--border); color: var(--text); font-size: 13px; outline: none;
+    transition: border-color 150ms var(--ease);
+  }
+  .input:focus, .select:focus { border-color: var(--proxy); }
+  .field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .btn-primary {
+    height: 34px; padding: 0 14px; border-radius: var(--radius-sm); border: 0;
+    background: var(--accent-bg); color: var(--accent-text); font-weight: 550; cursor: pointer;
+    transition: opacity 150ms var(--ease);
+  }
+  .btn-primary:hover { opacity: 0.88; }
+  .btn-secondary {
+    height: 34px; padding: 0 14px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--surface-elevated); color: var(--text); font-weight: 500; cursor: pointer;
+    transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+  }
+  .btn-secondary:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .test-result { font-size: 13px; padding: 8px 12px; border-radius: var(--radius-sm); display: none; }
+  .test-result.ok { display: block; background: var(--direct-soft); color: var(--direct); }
+  .test-result.err { display: block; background: var(--reject-soft); color: var(--reject); }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(16px);
+    background: var(--accent-bg); color: var(--accent-text); padding: 8px 14px; border-radius: 999px;
+    font-size: 13px; font-weight: 500; opacity: 0; pointer-events: none; z-index: 80;
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Responsive */
+  @media (max-width: 1120px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .charts-grid { grid-template-columns: 1fr; }
+    .two-col-split { grid-template-columns: 1fr; }
+    .split-pane:first-child { border-right: 0; border-bottom: 1px solid var(--border); }
+    .live-strip { display: none; }
+  }
+  @media (max-width: 680px) {
+    .header-inner { padding: 10px 14px; flex-wrap: wrap; gap: 10px; }
+    .header-controls { width: 100%; flex-wrap: wrap; gap: 6px; overflow: visible; }
+    .container { padding: 14px 14px 36px; }
+    .kpi-grid { grid-template-columns: 1fr; }
+    .field-row { grid-template-columns: 1fr; }
+    .toolbar-right { width: 100%; }
+    .search-input { flex: 1; min-width: 170px; width: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <path d="M2 12L6 8L9 10L14 4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span>Proxy Traffic Lens</span>
+      </div>
+      <div class="live-strip">
+        <span class="conn-state">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">--</span>
+        </span>
+        <div class="spark-wrap">
+          <svg class="spark-svg" id="sparkSvg" viewBox="0 0 92 24" preserveAspectRatio="none" aria-label="Realtime throughput"></svg>
+          <span class="speed-readout num">
+            <span class="speed-direct" id="spdDirect">0 B/s</span>
+            <span class="speed-proxy" id="spdProxy">0 B/s</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-controls">
+      <div class="segmented" role="tablist" aria-label="Date range">
+        <button class="seg-btn active" data-mode="day" data-i18n="modeDay">单日</button>
+        <button class="seg-btn" data-mode="7d" data-i18n="mode7d">7天</button>
+        <button class="seg-btn" data-mode="30d" data-i18n="mode30d">30天</button>
+        <button class="seg-btn" data-mode="month" data-i18n="modeMonth">本月</button>
+      </div>
+      <div class="date-nav" id="dateNav">
+        <button class="icon-btn" id="prevDayBtn" title="Previous day" aria-label="Previous day">‹</button>
+        <input type="date" class="date-input num" id="datePicker" aria-label="Select date">
+        <button class="icon-btn" id="nextDayBtn" title="Next day" aria-label="Next day">›</button>
+      </div>
+      <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">◐</button>
+      <button class="icon-btn" id="langBtn" title="Switch language" aria-label="Switch language">EN</button>
+      <button class="icon-btn" id="settingsBtn" data-i18n-title="settingsTitle" aria-label="Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.69.28 1.51 1 1.51 1.51V10a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- Row 1: KPI Bento -->
+  <section class="kpi-grid" aria-label="Key metrics">
+    <div class="card">
+      <div class="kpi-label"><span data-i18n="kpiTotal">总流量</span><span id="rangeLabel" class="num"></span></div>
+      <div class="kpi-value num" id="kpiTotalVal">0 B</div>
+      <div class="kpi-sub num"><span id="kpiDownUp">↓ 0 B · ↑ 0 B</span></div>
+      <div class="kpi-sub num" id="kpiRecon" style="margin-top:4px;font-size:12px;color:var(--text-dim);"></div>
+    </div>
+    <div class="card">
+      <div class="kpi-label"><span data-i18n="kpiDirect">直连流量</span><span class="num" id="kpiDirectPct">0%</span></div>
+      <div class="kpi-value num" id="kpiDirectVal" style="color:var(--direct)">0 B</div>
+      <div class="kpi-sub num"><span id="kpiDirectSub">↓ 0 B · ↑ 0 B</span></div>
+      <div class="progress-track"><div class="progress-fill fill-direct" id="barDirect" style="width:0%"></div></div>
+    </div>
+    <div class="card">
+      <div class="kpi-label"><span data-i18n="kpiProxy">代理流量</span><span class="num" id="kpiProxyPct">0%</span></div>
+      <div class="kpi-value num" id="kpiProxyVal" style="color:var(--proxy)">0 B</div>
+      <div class="kpi-sub num"><span id="kpiProxySub">↓ 0 B · ↑ 0 B</span></div>
+      <div class="progress-track"><div class="progress-fill fill-proxy" id="barProxy" style="width:0%"></div></div>
+    </div>
+    <div class="card kpi-card-clickable" id="fallbackCard" role="button" tabindex="0">
+      <div class="kpi-label"><span data-i18n="kpiFallback">漏网之鱼</span><span class="num" id="kpiFallbackPct">0%</span></div>
+      <div class="kpi-value num" id="kpiFallbackVal" style="color:var(--fallback)">0 B</div>
+      <div class="kpi-sub"><span id="kpiFallbackSub" class="num">↓ 0 B · ↑ 0 B</span><span class="link-hint" data-i18n="inspectFallback">排查 →</span></div>
+      <div class="progress-track"><div class="progress-fill fill-fallback" id="barFallback" style="width:0%"></div></div>
+    </div>
+  </section>
+
+  <!-- Row 2: Visual Analytics -->
+  <section class="charts-grid">
+    <div class="card">
+      <div class="chart-header">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <h2 class="card-title" id="chartTitle" data-i18n="trendTitle">流量趋势</h2>
+          <div class="segmented" id="chartSwitch">
+            <button class="seg-btn active" data-chart="trend" data-i18n="chartTrend">按天趋势</button>
+            <button class="seg-btn" data-chart="hourly" data-i18n="chartHourly">24小时分布</button>
+          </div>
+        </div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch" style="background:var(--direct)"></span><span data-i18n="flowDirect">直连</span></span>
+          <span class="legend-item"><span class="legend-swatch" style="background:var(--proxy)"></span><span data-i18n="flowProxy">代理</span></span>
+          <span class="legend-item"><span class="legend-swatch" style="background:var(--reject)"></span><span data-i18n="flowReject">拦截</span></span>
+        </div>
+      </div>
+      <div class="bar-chart-wrap">
+        <svg class="bar-chart-svg" id="barChartSvg" viewBox="0 0 720 220" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="chart-header">
+        <h2 class="card-title" data-i18n="savingsTitle">直连省流概览</h2>
+      </div>
+      <div class="donut-layout">
+        <div class="donut-svg-wrap">
+          <svg width="168" height="168" viewBox="0 0 168 168" id="donutSvg"></svg>
+          <div class="donut-center">
+            <div class="donut-pct num" id="donutPct">0%</div>
+            <div class="donut-cap" data-i18n="savingsRate">直连省流率</div>
+          </div>
+        </div>
+        <div class="donut-stats" id="donutStats"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 3: Interactive Workspace -->
+  <section class="card workspace-card">
+    <div class="workspace-toolbar">
+      <div class="toolbar-left">
+        <div class="segmented" role="tablist" aria-label="View tabs">
+          <button class="seg-btn active" data-tab="rules" data-i18n="tabRules">按规则统计</button>
+          <button class="seg-btn" data-tab="groups" data-i18n="tabGroups">策略组与节点</button>
+          <button class="seg-btn" data-tab="hosts" data-i18n="tabHosts">域名与进程</button>
+        </div>
+        <div class="segmented" id="flowFilter">
+          <button class="seg-btn active" data-flow="all" data-i18n="filterAll">全部</button>
+          <button class="seg-btn" data-flow="direct" data-i18n="flowDirect">直连</button>
+          <button class="seg-btn" data-flow="proxy" data-i18n="flowProxy">代理</button>
+          <button class="seg-btn" data-flow="fallback" data-i18n="flowFallback">漏网之鱼</button>
+          <button class="seg-btn" data-flow="reject" data-i18n="flowReject">拦截</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <input type="search" class="search-input" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="搜索规则、域名或进程…">
+        <button class="icon-btn" id="exportCsvBtn">CSV</button>
+        <button class="icon-btn" id="exportJsonBtn">JSON</button>
+      </div>
+    </div>
+
+    <div id="tabRulesPane" class="table-scroll"></div>
+    <div id="tabGroupsPane" class="two-col-split" style="display:none;"></div>
+    <div id="tabHostsPane" class="table-scroll" style="display:none;"></div>
+  </section>
+</main>
+
+<!-- Tooltip -->
+<div class="chart-tooltip" id="chartTooltip"></div>
+
+<!-- Backdrop -->
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+<!-- Rule Drilldown Drawer -->
+<aside class="drawer" id="drillDrawer" aria-label="Rule drilldown">
+  <div class="drawer-head">
+    <div>
+      <h3 class="drawer-title" id="drillTitle">--</h3>
+      <div class="drawer-sub" id="drillSub">--</div>
+    </div>
+    <button class="icon-btn" id="closeDrillBtn" aria-label="Close">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div id="drillHosts"></div>
+    <details id="rawRuleDetails">
+      <summary data-i18n="rawRuleLabel">查看原始匹配规则</summary>
+      <div class="raw-rule-box num" id="drillRawRule"></div>
+    </details>
+  </div>
+</aside>
+
+<!-- Settings Drawer -->
+<aside class="drawer" id="settingsDrawer" aria-label="Settings">
+  <div class="drawer-head">
+    <div>
+      <h3 class="drawer-title" data-i18n="settingsTitle">连接与采集设置</h3>
+      <div class="drawer-sub" id="settingsMeta">--</div>
+    </div>
+    <button class="icon-btn" id="closeSettingsBtn" aria-label="Close">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="field">
+      <label for="setMode" data-i18n="setMode">接入模式</label>
+      <select id="setMode" class="select">
+        <option value="auto" data-i18n="modeAuto">自动探测本地端口 (20123 / 9090 / 9097)</option>
+        <option value="external_config" data-i18n="modeExternal">只读引用外部配置文件 (sing-box JSON / Mihomo YAML)</option>
+        <option value="manual" data-i18n="modeManual">手动填写 Controller 与 Secret</option>
+      </select>
+    </div>
+
+    <div class="field" id="extConfigField">
+      <label for="setExtPath" data-i18n="setExtPath">外部配置文件路径</label>
+      <input id="setExtPath" class="input" type="text" placeholder="C:\path\to\config.json">
+      <span class="field-hint" data-i18n="setExtHint">仅只读读取端口、Secret 与 final 规则，不会修改你的代理配置。</span>
+    </div>
+
+    <div id="manualFields" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="field">
+        <label for="setController" data-i18n="setController">Clash API 地址</label>
+        <input id="setController" class="input" type="text" placeholder="127.0.0.1:9090">
+      </div>
+      <div class="field">
+        <label for="setSecret" data-i18n="setSecret">Secret 令牌</label>
+        <input id="setSecret" class="input" type="password" autocomplete="new-password" placeholder="">
+        <span class="field-hint" id="secretHint"></span>
+      </div>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="setFinalTag" data-i18n="setFinalTag">兜底策略组名 (可选)</label>
+        <input id="setFinalTag" class="input" type="text" placeholder="MATCH / Final">
+      </div>
+      <div class="field">
+        <label for="setFlush" data-i18n="setFlush">写盘间隔 (秒)</label>
+        <input id="setFlush" class="input num" type="number" min="2" max="300" value="10">
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="setDirectKw" data-i18n="setDirectKw">直连识别关键词 (逗号分隔)</label>
+      <input id="setDirectKw" class="input" type="text">
+    </div>
+    <div class="field">
+      <label for="setRejectKw" data-i18n="setRejectKw">拦截识别关键词 (逗号分隔)</label>
+      <input id="setRejectKw" class="input" type="text">
+    </div>
+    <div class="field">
+      <label for="setFallbackKw" data-i18n="setFallbackKw">漏网之鱼关键词 (逗号分隔)</label>
+      <input id="setFallbackKw" class="input" type="text">
+    </div>
+
+    <div class="test-result" id="testResult"></div>
+  </div>
+  <div class="drawer-foot">
+    <button class="btn-secondary" id="testConnBtn" data-i18n="testConn">测试连接</button>
+    <button class="btn-primary" id="saveSettingsBtn" data-i18n="saveApply">保存并应用</button>
+  </div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const I18N = {
+    zh: {
+      modeDay: "单日", mode7d: "7天", mode30d: "30天", modeMonth: "本月",
+      kpiTotal: "总流量", kpiDirect: "直连流量", kpiProxy: "代理流量", kpiFallback: "漏网之鱼",
+      inspectFallback: "排查 →", trendTitle: "流量趋势", chartTrend: "按天趋势", chartHourly: "24小时分布",
+      savingsTitle: "直连省流概览", savingsRate: "直连省流率",
+      tabRules: "按规则统计", tabGroups: "策略组与节点", tabHosts: "域名与进程",
+      filterAll: "全部", flowDirect: "直连", flowProxy: "代理", flowFallback: "漏网之鱼", flowReject: "拦截",
+      searchPlaceholder: "搜索规则、域名或进程…",
+      colRule: "规则", colFlow: "流向", colGroup: "策略组", colNode: "出站节点",
+      colDown: "下行", colUp: "上行", colTotal: "合计", colShare: "占比", colConns: "连接",
+      colHost: "域名 / IP", colProc: "进程", colActions: "快捷复制",
+      groupsTitle: "策略组汇总", nodesTitle: "出站节点汇总",
+      rawRuleLabel: "查看原始匹配规则",
+      emptyData: "当前时间段暂无采集数据。请确认代理核心已开启 Clash API。",
+      emptyFilter: "没有匹配的记录。",
+      connected: "已连接", disconnected: "未连接", connsUnit: "条连接",
+      reconNote: "短连接未归因差额",
+      copyHost: "域名", copySB: "sing-box", copyMihomo: "Mihomo",
+      copied: "已复制到剪贴板",
+      settingsTitle: "连接与采集设置", setMode: "接入模式",
+      modeAuto: "自动探测本地端口 (20123 / 9090 / 9097)",
+      modeExternal: "只读引用外部配置文件 (sing-box JSON / Mihomo YAML)",
+      modeManual: "手动填写 Controller 与 Secret",
+      setExtPath: "外部配置文件路径", setExtHint: "仅只读读取端口、Secret 与 final 规则，不会修改你的代理配置。",
+      setController: "Clash API 地址", setSecret: "Secret 令牌",
+      secretSaved: "已保存本地 Secret，留空则保持不变。", secretEmpty: "当前未设置本地 Secret。",
+      setFinalTag: "兜底策略组名 (可选)", setFlush: "写盘间隔 (秒)",
+      setDirectKw: "直连识别关键词 (逗号分隔)", setRejectKw: "拦截识别关键词 (逗号分隔)", setFallbackKw: "漏网之鱼关键词 (逗号分隔)",
+      testConn: "测试连接", saveApply: "保存并应用", savedOk: "设置已保存，正在重连采集器",
+      testing: "正在测试连接…", testOk: "连接成功", testFail: "连接失败",
+      aliasesLoaded: "条自定义规则别名", sourceLabel: "当前来源",
+    },
+    en: {
+      modeDay: "Day", mode7d: "7D", mode30d: "30D", modeMonth: "Month",
+      kpiTotal: "Total Traffic", kpiDirect: "Direct Traffic", kpiProxy: "Proxy Traffic", kpiFallback: "Fallback",
+      inspectFallback: "Inspect →", trendTitle: "Traffic Trend", chartTrend: "Daily Trend", chartHourly: "24h Split",
+      savingsTitle: "Direct Savings", savingsRate: "Direct Share",
+      tabRules: "Rules", tabGroups: "Groups & Nodes", tabHosts: "Domains & Apps",
+      filterAll: "All", flowDirect: "Direct", flowProxy: "Proxy", flowFallback: "Fallback", flowReject: "Blocked",
+      searchPlaceholder: "Search rule, domain, or app…",
+      colRule: "Rule", colFlow: "Flow", colGroup: "Policy Group", colNode: "Outbound Node",
+      colDown: "Down", colUp: "Up", colTotal: "Total", colShare: "Share", colConns: "Conns",
+      colHost: "Host / IP", colProc: "Process", colActions: "Copy",
+      groupsTitle: "Policy Groups", nodesTitle: "Outbound Nodes",
+      rawRuleLabel: "View raw matching rule",
+      emptyData: "No traffic recorded for this range yet. Make sure Clash API is enabled.",
+      emptyFilter: "No matching entries.",
+      connected: "Connected", disconnected: "Offline", connsUnit: "conns",
+      reconNote: "Short-conn delta",
+      copyHost: "Host", copySB: "sing-box", copyMihomo: "Mihomo",
+      copied: "Copied to clipboard",
+      settingsTitle: "Connection Settings", setMode: "Connection Mode",
+      modeAuto: "Auto-probe local ports (20123 / 9090 / 9097)",
+      modeExternal: "Read-only external config (sing-box JSON / Mihomo YAML)",
+      modeManual: "Manual Controller & Secret",
+      setExtPath: "External config path", setExtHint: "Read-only access to controller, secret, and final rule. Never modifies your proxy config.",
+      setController: "Clash API Address", setSecret: "Secret Token",
+      secretSaved: "Secret saved locally. Leave blank to keep unchanged.", secretEmpty: "No local secret configured.",
+      setFinalTag: "Fallback Group Tag (optional)", setFlush: "Flush Interval (s)",
+      setDirectKw: "Direct Keywords (comma-separated)", setRejectKw: "Reject Keywords (comma-separated)", setFallbackKw: "Fallback Keywords (comma-separated)",
+      testConn: "Test Connection", saveApply: "Save & Apply", savedOk: "Settings saved, reconnecting collector",
+      testing: "Testing…", testOk: "Connected", testFail: "Failed",
+      aliasesLoaded: "custom rule aliases", sourceLabel: "Source",
+    },
+  };
+
+  const state = {
+    lang: localStorage.getItem("ptl_lang") || "zh",
+    theme: localStorage.getItem("ptl_theme") || "dark",
+    mode: "day",
+    date: "",
+    chart: "trend",
+    tab: "rules",
+    flow: "all",
+    search: "",
+    summary: null,
+    hosts: [],
+    status: null,
+    selectedRuleKey: "",
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || I18N.zh[key] || key;
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function fmtBytes(n) {
+    const v = Math.max(0, Number(n) || 0);
+    if (v < 1024) return `${v.toFixed(0)} B`;
+    if (v < 1024 ** 2) return `${(v / 1024).toFixed(1)} KB`;
+    if (v < 1024 ** 3) return `${(v / 1024 ** 2).toFixed(2)} MB`;
+    if (v < 1024 ** 4) return `${(v / 1024 ** 3).toFixed(2)} GB`;
+    return `${(v / 1024 ** 4).toFixed(2)} TB`;
+  }
+
+  function fmtSpeed(bps) {
+    return `${fmtBytes(bps)}/s`;
+  }
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => el.classList.remove("show"), 1800);
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    showToast(`${t("copied")}: ${text}`);
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    localStorage.setItem("ptl_theme", state.theme);
+    $("themeBtn").textContent = state.theme === "dark" ? "◐" : "◑";
+  }
+
+  function applyI18n() {
+    document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+    localStorage.setItem("ptl_lang", state.lang);
+    $("langBtn").textContent = state.lang === "zh" ? "EN" : "中";
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.getAttribute("data-i18n"));
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder")));
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      el.setAttribute("title", t(el.getAttribute("data-i18n-title")));
+    });
+    if (state.status) renderStatus(state.status);
+    if (state.summary) renderSummary(state.summary);
+    if (state.tab === "hosts") renderHosts();
+  }
+
+  function flowBadgeHtml(flowType, isFallback) {
+    if (isFallback) return `<span class="flow-tag flow-fallback">${esc(t("flowFallback"))}</span>`;
+    if (flowType === "direct") return `<span class="flow-tag flow-direct">${esc(t("flowDirect"))}</span>`;
+    if (flowType === "reject") return `<span class="flow-tag flow-reject">${esc(t("flowReject"))}</span>`;
+    return `<span class="flow-tag flow-proxy">${esc(t("flowProxy"))}</span>`;
+  }
+
+  function renderSparkline(points) {
+    const svg = $("sparkSvg");
+    if (!points || points.length < 2) {
+      svg.innerHTML = `<line x1="0" y1="22" x2="92" y2="22" stroke="var(--border-strong)" stroke-width="1"/>`;
+      return;
+    }
+    const maxV = Math.max(1024, ...points.map((p) => Math.max(p.direct_bps || 0, p.proxy_bps || 0)));
+    const w = 92;
+    const h = 22;
+    const step = w / Math.max(1, points.length - 1);
+    const buildPath = (key) =>
+      points
+        .map((p, i) => {
+          const x = (i * step).toFixed(1);
+          const y = (h - ((p[key] || 0) / maxV) * (h - 3) - 1).toFixed(1);
+          return `${i === 0 ? "M" : "L"}${x},${y}`;
+        })
+        .join(" ");
+    svg.innerHTML = `
+      <path d="${buildPath("direct_bps")}" fill="none" stroke="var(--direct)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${buildPath("proxy_bps")}" fill="none" stroke="var(--proxy)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    `;
+  }
+
+  function renderStatus(st) {
+    state.status = st;
+    const dot = $("statusDot");
+    dot.className = "status-dot " + (st.connected ? "ok" : "err");
+    $("statusText").textContent = st.connected
+      ? `${t("connected")} · ${st.active_conns} ${t("connsUnit")}`
+      : `${t("disconnected")}${st.controller ? " · " + st.controller : ""}`;
+    $("spdDirect").textContent = fmtSpeed(st.speed?.direct_bps || 0);
+    $("spdProxy").textContent = fmtSpeed(st.speed?.proxy_bps || 0);
+    renderSparkline(st.sparkline || []);
+  }
+
+  function renderKPIs(sum) {
+    const tot = sum.totals || {};
+    $("rangeLabel").textContent =
+      sum.start_day === sum.end_day ? sum.start_day : `${sum.start_day.slice(5)} ~ ${sum.end_day.slice(5)}`;
+    $("kpiTotalVal").textContent = fmtBytes(tot.total_bytes || 0);
+    $("kpiDownUp").textContent = `↓ ${fmtBytes(tot.down_bytes || 0)} · ↑ ${fmtBytes(tot.up_bytes || 0)}`;
+    const reconEl = $("kpiRecon");
+    if ((tot.unattributed_bytes || 0) > 1024) {
+      reconEl.textContent = `${t("reconNote")}: ${fmtBytes(tot.unattributed_bytes)}`;
+    } else {
+      reconEl.textContent = "";
+    }
+
+    $("kpiDirectVal").textContent = fmtBytes(tot.direct_bytes || 0);
+    $("kpiDirectPct").textContent = `${tot.direct_ratio || 0}%`;
+    $("kpiDirectSub").textContent = `↓ ${fmtBytes(tot.direct_down || 0)} · ↑ ${fmtBytes(tot.direct_up || 0)}`;
+    $("barDirect").style.width = `${Math.min(100, tot.direct_ratio || 0)}%`;
+
+    $("kpiProxyVal").textContent = fmtBytes(tot.proxy_bytes || 0);
+    $("kpiProxyPct").textContent = `${tot.proxy_ratio || 0}%`;
+    $("kpiProxySub").textContent = `↓ ${fmtBytes(tot.proxy_down || 0)} · ↑ ${fmtBytes(tot.proxy_up || 0)}`;
+    $("barProxy").style.width = `${Math.min(100, tot.proxy_ratio || 0)}%`;
+
+    $("kpiFallbackVal").textContent = fmtBytes(tot.fallback_bytes || 0);
+    $("kpiFallbackPct").textContent = `${tot.fallback_ratio || 0}%`;
+    $("kpiFallbackSub").textContent = `↓ ${fmtBytes(tot.fallback_down || 0)} · ↑ ${fmtBytes(tot.fallback_up || 0)}`;
+    $("barFallback").style.width = `${Math.min(100, tot.fallback_ratio || 0)}%`;
+  }
+
+  function renderDonut(sum) {
+    const tot = sum.totals || {};
+    const total = Math.max(0, tot.total_bytes || 0);
+    const direct = Math.max(0, tot.direct_bytes || 0);
+    const proxy = Math.max(0, tot.proxy_bytes || 0);
+    const reject = Math.max(0, tot.reject_bytes || 0);
+    const fallback = Math.max(0, tot.fallback_bytes || 0);
+
+    $("donutPct").textContent = `${tot.direct_ratio || 0}%`;
+    const svg = $("donutSvg");
+    const r = 64;
+    const cx = 84;
+    const cy = 84;
+    const circ = 2 * Math.PI * r;
+    const segs = [
+      { val: direct, color: "var(--direct)" },
+      { val: proxy, color: "var(--proxy)" },
+      { val: reject, color: "var(--reject)" },
+    ];
+    let offset = 0;
+    let html = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-elevated)" stroke-width="18"/>`;
+    if (total > 0) {
+      segs.forEach((s) => {
+        if (s.val <= 0) return;
+        const len = (s.val / total) * circ;
+        html += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="18"
+          stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}"
+          stroke-dashoffset="${(-offset).toFixed(2)}"
+          transform="rotate(-90 ${cx} ${cy})" />`;
+        offset += len;
+      });
+    }
+    svg.innerHTML = html;
+
+    $("donutStats").innerHTML = `
+      <div class="donut-row">
+        <span class="donut-row-label"><span class="legend-swatch" style="background:var(--direct)"></span>${esc(t("flowDirect"))}</span>
+        <span class="donut-row-val num">${fmtBytes(direct)}</span>
+      </div>
+      <div class="donut-row">
+        <span class="donut-row-label"><span class="legend-swatch" style="background:var(--proxy)"></span>${esc(t("flowProxy"))}</span>
+        <span class="donut-row-val num">${fmtBytes(proxy)}</span>
+      </div>
+      <div class="donut-row">
+        <span class="donut-row-label"><span class="legend-swatch" style="background:var(--fallback)"></span>${esc(t("flowFallback"))}</span>
+        <span class="donut-row-val num">${fmtBytes(fallback)}</span>
+      </div>
+      <div class="donut-row">
+        <span class="donut-row-label"><span class="legend-swatch" style="background:var(--reject)"></span>${esc(t("flowReject"))}</span>
+        <span class="donut-row-val num">${fmtBytes(reject)}</span>
+      </div>
+    `;
+  }
+
+  function bindTooltip(el, htmlBuilder) {
+    const tt = $("chartTooltip");
+    el.addEventListener("mouseenter", (e) => {
+      tt.innerHTML = htmlBuilder();
+      tt.classList.add("show");
+      moveTt(e);
+    });
+    el.addEventListener("mousemove", moveTt);
+    el.addEventListener("mouseleave", () => tt.classList.remove("show"));
+  }
+  function moveTt(e) {
+    const tt = $("chartTooltip");
+    const pad = 14;
+    const x = Math.min(window.innerWidth - 200, e.clientX + pad);
+    const y = Math.max(12, e.clientY - 70);
+    tt.style.left = `${x}px`;
+    tt.style.top = `${y}px`;
+  }
+
+  function renderBarChart(sum) {
+    const svg = $("barChartSvg");
+    const chartSwitch = $("chartSwitch");
+    chartSwitch.style.display = sum.mode === "day" ? "inline-flex" : "none";
+    const useHourly = sum.mode === "day" && state.chart === "hourly";
+    const items = useHourly ? (sum.hourly || []) : (sum.trend || []);
+    const W = 720, H = 220, padL = 56, padR = 12, padT = 10, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    if (!items.length) {
+      svg.innerHTML = "";
+      return;
+    }
+
+    const totals = items.map((d) => (d.direct_bytes || 0) + (d.proxy_bytes || 0) + (d.reject_bytes || 0));
+    const maxV = Math.max(1024, ...totals);
+
+    let grid = "";
+    for (let i = 0; i <= 3; i++) {
+      const y = padT + (plotH * i) / 3;
+      const val = maxV * (1 - i / 3);
+      grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
+      grid += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="var(--text-dim)" font-size="11">${esc(fmtBytes(val).replace(/\.00/, ""))}</text>`;
+    }
+
+    const slot = plotW / items.length;
+    const barW = Math.max(6, Math.min(28, slot * 0.62));
+    let bars = "";
+    const labelEvery = items.length > 18 ? 3 : items.length > 12 ? 2 : 1;
+
+    items.forEach((d, idx) => {
+      const cx = padL + slot * idx + slot / 2;
+      const x = cx - barW / 2;
+      const hDirect = ((d.direct_bytes || 0) / maxV) * plotH;
+      const hProxy = ((d.proxy_bytes || 0) / maxV) * plotH;
+      const hReject = ((d.reject_bytes || 0) / maxV) * plotH;
+      const base = padT + plotH;
+      const yD = base - hDirect;
+      const yP = yD - hProxy;
+      const yR = yP - hReject;
+
+      const label = useHourly ? `${String(d.hour).padStart(2, "0")}` : d.day.slice(5);
+      const isSelectedDay = !useHourly && sum.mode === "day" && d.day === sum.end_day;
+      bars += `<g class="bar-col" data-idx="${idx}" data-day="${useHourly ? "" : d.day}">`;
+      bars += `<rect x="${cx - slot / 2}" y="${padT}" width="${slot}" height="${plotH}" fill="transparent"/>`;
+      if (hDirect > 0.5) bars += `<rect class="bar-seg" x="${x}" y="${yD}" width="${barW}" height="${hDirect}" rx="2" fill="var(--direct)"/>`;
+      if (hProxy > 0.5) bars += `<rect class="bar-seg" x="${x}" y="${yP}" width="${barW}" height="${hProxy}" rx="2" fill="var(--proxy)"/>`;
+      if (hReject > 0.5) bars += `<rect class="bar-seg" x="${x}" y="${yR}" width="${barW}" height="${hReject}" rx="2" fill="var(--reject)"/>`;
+      if (idx % labelEvery === 0 || idx === items.length - 1 || isSelectedDay) {
+        bars += `<text x="${cx}" y="${H - 8}" text-anchor="middle" fill="${isSelectedDay ? "var(--text)" : "var(--text-dim)"}" font-weight="${isSelectedDay ? "600" : "400"}" font-size="11">${esc(label)}</text>`;
+      }
+      bars += `</g>`;
+    });
+
+    svg.innerHTML = grid + bars;
+    svg.querySelectorAll(".bar-col").forEach((g) => {
+      const idx = Number(g.getAttribute("data-idx"));
+      const d = items[idx];
+      const title = useHourly ? `${sum.start_day} ${String(d.hour).padStart(2, "0")}:00` : d.day;
+      bindTooltip(g, () => `
+        <div style="font-weight:600;margin-bottom:4px;">${esc(title)}</div>
+        <div class="tt-row"><span>${esc(t("flowDirect"))}</span><strong class="num">${fmtBytes(d.direct_bytes || 0)}</strong></div>
+        <div class="tt-row"><span>${esc(t("flowProxy"))}</span><strong class="num">${fmtBytes(d.proxy_bytes || 0)}</strong></div>
+        ${(d.fallback_bytes || 0) > 0 ? `<div class="tt-row"><span>${esc(t("flowFallback"))}</span><strong class="num">${fmtBytes(d.fallback_bytes)}</strong></div>` : ""}
+        ${(d.reject_bytes || 0) > 0 ? `<div class="tt-row"><span>${esc(t("flowReject"))}</span><strong class="num">${fmtBytes(d.reject_bytes)}</strong></div>` : ""}
+      `);
+      const dayAttr = g.getAttribute("data-day");
+      if (dayAttr) {
+        g.addEventListener("click", () => {
+          state.mode = "day";
+          state.date = dayAttr;
+          $("datePicker").value = dayAttr;
+          syncModeButtons();
+          loadAll();
+        });
+      }
+    });
+  }
+
+  function matchesFlow(row) {
+    if (state.flow === "all") return true;
+    if (state.flow === "fallback") return !!row.is_fallback;
+    return row.flow_type === state.flow;
+  }
+
+  function matchesSearch(row, fields) {
+    const q = state.search.trim().toLowerCase();
+    if (!q) return true;
+    return fields.some((f) => String(f || "").toLowerCase().includes(q));
+  }
+
+  function renderRulesTable(sum) {
+    const pane = $("tabRulesPane");
+    const allRules = sum.rules || [];
+    if (!allRules.length) {
+      pane.innerHTML = `<div class="empty-state">${esc(t("emptyData"))}</div>`;
+      return;
+    }
+    const rows = allRules.filter((r) => matchesFlow(r) && matchesSearch(r, [r.rule_label, r.policy_group, r.raw_rule]));
+    if (!rows.length) {
+      pane.innerHTML = `<div class="empty-state">${esc(t("emptyFilter"))}</div>`;
+      return;
+    }
+    const maxTotal = Math.max(1, ...rows.map((r) => r.total_bytes || 0));
+    const body = rows
+      .map((r, i) => {
+        const key = `${r.flow_type}|${r.policy_group}|${r.rule_label}`;
+        const fillCls = r.is_fallback ? "fill-fallback" : r.flow_type === "direct" ? "fill-direct" : r.flow_type === "reject" ? "fill-reject" : "fill-proxy";
+        return `
+          <tr class="clickable ${state.selectedRuleKey === key ? "selected" : ""}" data-rule-idx="${i}">
+            <td><span class="rule-name">${esc(r.rule_label)}</span></td>
+            <td>${flowBadgeHtml(r.flow_type, r.is_fallback)}</td>
+            <td style="color:var(--text-muted)">${esc(r.policy_group)}</td>
+            <td class="r num">${fmtBytes(r.down_bytes)}</td>
+            <td class="r num">${fmtBytes(r.up_bytes)}</td>
+            <td class="r num" style="font-weight:600">${fmtBytes(r.total_bytes)}</td>
+            <td class="r">
+              <div class="share-cell num">
+                <div class="mini-bar"><div class="mini-bar-fill ${fillCls}" style="width:${Math.max(2, (r.total_bytes / maxTotal) * 100).toFixed(1)}%"></div></div>
+                <span style="min-width:42px;text-align:right;color:var(--text-muted)">${r.share_pct}%</span>
+              </div>
+            </td>
+            <td class="r num" style="color:var(--text-muted)">${r.conn_count}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    pane.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>${esc(t("colRule"))}</th>
+            <th>${esc(t("colFlow"))}</th>
+            <th>${esc(t("colGroup"))}</th>
+            <th class="r">${esc(t("colDown"))}</th>
+            <th class="r">${esc(t("colUp"))}</th>
+            <th class="r">${esc(t("colTotal"))}</th>
+            <th class="r">${esc(t("colShare"))}</th>
+            <th class="r">${esc(t("colConns"))}</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+    `;
+    pane.querySelectorAll("tbody tr").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const r = rows[Number(tr.getAttribute("data-rule-idx"))];
+        openDrilldown(r);
+      });
+    });
+  }
+
+  function renderGroupsAndNodes(sum) {
+    const pane = $("tabGroupsPane");
+    const groups = (sum.policy_groups || []).filter((g) => matchesFlow(g) && matchesSearch(g, [g.policy_group]));
+    const nodes = (sum.nodes || []).filter((n) => (state.flow === "all" || state.flow === "fallback" || n.flow_type === state.flow) && matchesSearch(n, [n.outbound_node, n.policy_group]));
+
+    const gHtml = groups.length
+      ? `<table><thead><tr><th>${esc(t("colGroup"))}</th><th>${esc(t("colFlow"))}</th><th class="r">${esc(t("colTotal"))}</th><th class="r">${esc(t("colShare"))}</th></tr></thead><tbody>` +
+        groups.map((g) => `<tr><td class="rule-name">${esc(g.policy_group)}</td><td>${flowBadgeHtml(g.flow_type, g.is_fallback)}</td><td class="r num" style="font-weight:600">${fmtBytes(g.total_bytes)}</td><td class="r num" style="color:var(--text-muted)">${g.share_pct}%</td></tr>`).join("") +
+        `</tbody></table>`
+      : `<div class="empty-state">${esc(t("emptyFilter"))}</div>`;
+
+    const nHtml = nodes.length
+      ? `<table><thead><tr><th>${esc(t("colNode"))}</th><th>${esc(t("colGroup"))}</th><th class="r">${esc(t("colTotal"))}</th></tr></thead><tbody>` +
+        nodes.map((n) => `<tr><td class="rule-name">${esc(n.outbound_node)}</td><td style="color:var(--text-muted)">${esc(n.policy_group)}</td><td class="r num" style="font-weight:600">${fmtBytes(n.total_bytes)}</td></tr>`).join("") +
+        `</tbody></table>`
+      : `<div class="empty-state">${esc(t("emptyFilter"))}</div>`;
+
+    pane.innerHTML = `
+      <div class="split-pane"><h3 class="split-title">${esc(t("groupsTitle"))}</h3><div class="table-scroll">${gHtml}</div></div>
+      <div class="split-pane"><h3 class="split-title">${esc(t("nodesTitle"))}</h3><div class="table-scroll">${nHtml}</div></div>
+    `;
+  }
+
+  function renderHosts() {
+    const pane = $("tabHostsPane");
+    const rows = state.hosts || [];
+    if (!rows.length) {
+      pane.innerHTML = `<div class="empty-state">${esc(t("emptyFilter"))}</div>`;
+      return;
+    }
+    const isIp = (h) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");
+    const body = rows
+      .map((r, i) => {
+        const ipFlag = isIp(r.host);
+        const sbSnippet = ipFlag ? `{"ip_cidr":["${r.host}/32"],"outbound":"direct"}` : `{"domain":["${r.host}"],"outbound":"direct"}`;
+        const mhSnippet = ipFlag ? `IP-CIDR,${r.host}/32,DIRECT` : `DOMAIN,${r.host},DIRECT`;
+        return `
+          <tr>
+            <td class="rule-name num" style="word-break:break-all;max-width:260px">${esc(r.host)}</td>
+            <td style="color:var(--text-muted)">${esc(r.process_name)}</td>
+            <td>${flowBadgeHtml(r.flow_type, r.is_fallback)}</td>
+            <td style="color:var(--text-muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.rule_label)}">${esc(r.rule_label)}</td>
+            <td class="r num">${fmtBytes(r.down_bytes)}</td>
+            <td class="r num">${fmtBytes(r.up_bytes)}</td>
+            <td class="r num" style="font-weight:600">${fmtBytes(r.total_bytes)}</td>
+            <td class="r">
+              <div class="copy-actions" data-idx="${i}">
+                <button class="copy-btn" data-copy="${esc(r.host)}">${esc(t("copyHost"))}</button>
+                <button class="copy-btn" data-copy="${esc(sbSnippet)}">${esc(t("copySB"))}</button>
+                <button class="copy-btn" data-copy="${esc(mhSnippet)}">${esc(t("copyMihomo"))}</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    pane.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>${esc(t("colHost"))}</th>
+            <th>${esc(t("colProc"))}</th>
+            <th>${esc(t("colFlow"))}</th>
+            <th>${esc(t("colRule"))}</th>
+            <th class="r">${esc(t("colDown"))}</th>
+            <th class="r">${esc(t("colUp"))}</th>
+            <th class="r">${esc(t("colTotal"))}</th>
+            <th class="r">${esc(t("colActions"))}</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
+    `;
+    pane.querySelectorAll("[data-copy]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        copyText(btn.getAttribute("data-copy"));
+      });
+    });
+  }
+
+  function renderSummary(sum) {
+    state.summary = sum;
+    renderKPIs(sum);
+    renderDonut(sum);
+    renderBarChart(sum);
+    renderRulesTable(sum);
+    renderGroupsAndNodes(sum);
+  }
+
+  function closeDrawers() {
+    $("drawerBackdrop").classList.remove("open");
+    $("drillDrawer").classList.remove("open");
+    $("settingsDrawer").classList.remove("open");
+    state.selectedRuleKey = "";
+  }
+
+  async function openDrilldown(rule) {
+    state.selectedRuleKey = `${rule.flow_type}|${rule.policy_group}|${rule.rule_label}`;
+    if (state.summary) renderRulesTable(state.summary);
+    $("drillTitle").textContent = rule.rule_label;
+    $("drillSub").textContent = `${rule.policy_group} · ${fmtBytes(rule.total_bytes)} (${rule.conn_count} ${t("connsUnit")})`;
+    $("drillRawRule").textContent = rule.raw_rule || "(empty / final fallback)";
+    $("drillHosts").innerHTML = `<div class="empty-state">…</div>`;
+    $("drawerBackdrop").classList.add("open");
+    $("drillDrawer").classList.add("open");
+
+    const params = new URLSearchParams({
+      mode: state.mode,
+      date: state.date,
+      flow_type: rule.flow_type,
+      policy_group: rule.policy_group,
+      rule_label: rule.rule_label,
+    });
+    const res = await fetch(`/api/drilldown?${params}`);
+    const data = await res.json();
+    const hosts = data.hosts || [];
+    if (!hosts.length) {
+      $("drillHosts").innerHTML = `<div class="empty-state">${esc(t("emptyFilter"))}</div>`;
+      return;
+    }
+    const isIp = (h) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");
+    $("drillHosts").innerHTML = `
+      <div class="table-scroll">
+        <table style="min-width:0">
+          <thead>
+            <tr>
+              <th>${esc(t("colHost"))}</th>
+              <th>${esc(t("colProc"))}</th>
+              <th class="r">${esc(t("colTotal"))}</th>
+              <th class="r">${esc(t("colActions"))}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${hosts.map((h) => {
+              const mh = isIp(h.host) ? `IP-CIDR,${h.host}/32,DIRECT` : `DOMAIN,${h.host},DIRECT`;
+              return `<tr>
+                <td class="num" style="overflow-wrap:anywhere;font-weight:500">${esc(h.host)}</td>
+                <td style="color:var(--text-muted);white-space:nowrap">${esc(h.process_name)}</td>
+                <td class="r num" style="font-weight:600;white-space:nowrap">${fmtBytes(h.total_bytes)}</td>
+                <td class="r"><button class="copy-btn" data-copy="${esc(mh)}">${esc(t("copyHost"))}</button></td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+    $("drillHosts").querySelectorAll("[data-copy]").forEach((btn) => {
+      btn.addEventListener("click", () => copyText(btn.getAttribute("data-copy")));
+    });
+  }
+
+  function updateSettingsModeUI() {
+    const mode = $("setMode").value;
+    $("extConfigField").style.display = mode === "external_config" ? "flex" : "none";
+    $("manualFields").style.display = mode === "manual" ? "flex" : "none";
+  }
+
+  async function openSettings() {
+    $("testResult").className = "test-result";
+    $("testResult").textContent = "";
+    const res = await fetch("/api/settings");
+    const s = await res.json();
+    $("setMode").value = s.mode || "auto";
+    $("setExtPath").value = s.external_config_path || "";
+    $("setController").value = s.controller || "127.0.0.1:9090";
+    $("setSecret").value = "";
+    $("setSecret").placeholder = s.has_secret ? "••••••••" : "";
+    $("secretHint").textContent = s.has_secret ? t("secretSaved") : t("secretEmpty");
+    $("setFinalTag").value = s.final_tag || "";
+    $("setFlush").value = s.flush_interval || 10;
+    $("setDirectKw").value = (s.direct_keywords || []).join(", ");
+    $("setRejectKw").value = (s.reject_keywords || []).join(", ");
+    $("setFallbackKw").value = (s.fallback_keywords || []).join(", ");
+    $("settingsMeta").textContent = `${t("sourceLabel")}: ${s.resolved_controller || "-"} (${s.resolved_source}) · ${s.aliases_count || 0} ${t("aliasesLoaded")}`;
+    updateSettingsModeUI();
+    $("drawerBackdrop").classList.add("open");
+    $("settingsDrawer").classList.add("open");
+  }
+
+  function collectSettingsPayload() {
+    return {
+      mode: $("setMode").value,
+      external_config_path: $("setExtPath").value.trim(),
+      controller: $("setController").value.trim(),
+      secret: $("setSecret").value,
+      keep_secret: true,
+      final_tag: $("setFinalTag").value.trim(),
+      flush_interval: Number($("setFlush").value) || 10,
+      direct_keywords: $("setDirectKw").value,
+      reject_keywords: $("setRejectKw").value,
+      fallback_keywords: $("setFallbackKw").value,
+    };
+  }
+
+  function syncModeButtons() {
+    document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-mode") === state.mode));
+    $("dateNav").style.display = state.mode === "day" ? "inline-flex" : "none";
+  }
+
+  function syncTabUI() {
+    document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tab") === state.tab));
+    $("tabRulesPane").style.display = state.tab === "rules" ? "block" : "none";
+    $("tabGroupsPane").style.display = state.tab === "groups" ? "grid" : "none";
+    $("tabHostsPane").style.display = state.tab === "hosts" ? "block" : "none";
+  }
+
+  function syncFlowUI() {
+    document.querySelectorAll("[data-flow]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-flow") === state.flow));
+  }
+
+  async function loadHosts() {
+    const params = new URLSearchParams({ mode: state.mode, date: state.date });
+    if (state.flow === "fallback") params.set("fallback_only", "1");
+    else if (state.flow !== "all") params.set("flow_type", state.flow);
+    if (state.search.trim()) params.set("q", state.search.trim());
+    const res = await fetch(`/api/hosts?${params}`);
+    const data = await res.json();
+    state.hosts = data.hosts || [];
+    renderHosts();
+  }
+
+  async function loadStatus() {
+    const res = await fetch("/api/status");
+    const st = await res.json();
+    if (!state.date) {
+      state.date = st.today;
+      $("datePicker").value = state.date;
+    }
+    renderStatus(st);
+  }
+
+  async function loadSummary() {
+    const params = new URLSearchParams({ mode: state.mode, date: state.date });
+    const res = await fetch(`/api/summary?${params}`);
+    const sum = await res.json();
+    renderSummary(sum);
+  }
+
+  async function loadAll() {
+    await loadStatus();
+    await loadSummary();
+    if (state.tab === "hosts") await loadHosts();
+  }
+
+  function shiftDate(delta) {
+    const base = new Date((state.date || new Date().toISOString().slice(0, 10)) + "T00:00:00");
+    base.setDate(base.getDate() + delta);
+    const iso = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}-${String(base.getDate()).padStart(2, "0")}`;
+    state.date = iso;
+    $("datePicker").value = iso;
+    loadAll();
+  }
+
+  function triggerExport(format) {
+    const scope = state.tab === "hosts" ? "hosts" : "rules";
+    const params = new URLSearchParams({ format, scope, mode: state.mode, date: state.date });
+    if (state.flow === "fallback") params.set("fallback_only", "1");
+    else if (state.flow !== "all") params.set("flow_type", state.flow);
+    window.location.href = `/api/export?${params}`;
+  }
+
+  // Bind events
+  document.querySelectorAll("[data-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.mode = btn.getAttribute("data-mode");
+      syncModeButtons();
+      loadAll();
+    });
+  });
+
+  document.querySelectorAll("[data-chart]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.chart = btn.getAttribute("data-chart");
+      document.querySelectorAll("[data-chart]").forEach((b) => b.classList.toggle("active", b === btn));
+      if (state.summary) renderBarChart(state.summary);
+    });
+  });
+
+  document.querySelectorAll("[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tab = btn.getAttribute("data-tab");
+      syncTabUI();
+      if (state.tab === "hosts") loadHosts();
+    });
+  });
+
+  document.querySelectorAll("[data-flow]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.flow = btn.getAttribute("data-flow");
+      syncFlowUI();
+      if (state.tab === "hosts") loadHosts();
+      else if (state.summary) {
+        renderRulesTable(state.summary);
+        renderGroupsAndNodes(state.summary);
+      }
+    });
+  });
+
+  $("fallbackCard").addEventListener("click", () => {
+    state.tab = "hosts";
+    state.flow = "fallback";
+    syncTabUI();
+    syncFlowUI();
+    loadHosts();
+  });
+
+  let searchTimer = null;
+  $("searchInput").addEventListener("input", (e) => {
+    state.search = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      if (state.tab === "hosts") loadHosts();
+      else if (state.summary) {
+        renderRulesTable(state.summary);
+        renderGroupsAndNodes(state.summary);
+      }
+    }, 150);
+  });
+
+  $("prevDayBtn").addEventListener("click", () => shiftDate(-1));
+  $("nextDayBtn").addEventListener("click", () => shiftDate(1));
+  $("datePicker").addEventListener("change", (e) => {
+    if (e.target.value) {
+      state.date = e.target.value;
+      loadAll();
+    }
+  });
+
+  $("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    applyTheme();
+  });
+  $("langBtn").addEventListener("click", () => {
+    state.lang = state.lang === "zh" ? "en" : "zh";
+    applyI18n();
+  });
+
+  $("exportCsvBtn").addEventListener("click", () => triggerExport("csv"));
+  $("exportJsonBtn").addEventListener("click", () => triggerExport("json"));
+
+  $("settingsBtn").addEventListener("click", openSettings);
+  $("closeSettingsBtn").addEventListener("click", closeDrawers);
+  $("closeDrillBtn").addEventListener("click", closeDrawers);
+  $("drawerBackdrop").addEventListener("click", closeDrawers);
+  $("setMode").addEventListener("change", updateSettingsModeUI);
+
+  $("testConnBtn").addEventListener("click", async () => {
+    const resEl = $("testResult");
+    resEl.className = "test-result";
+    resEl.style.display = "block";
+    resEl.textContent = t("testing");
+    const r = await fetch("/api/settings/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectSettingsPayload()),
+    });
+    const d = await r.json();
+    if (d.ok) {
+      resEl.className = "test-result ok";
+      resEl.textContent = `${t("testOk")} (${d.controller} · ${d.version} · ${d.active_conns} ${t("connsUnit")})`;
+    } else {
+      resEl.className = "test-result err";
+      resEl.textContent = `${t("testFail")}: ${d.error || "Unknown error"}`;
+    }
+  });
+
+  $("saveSettingsBtn").addEventListener("click", async () => {
+    const r = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectSettingsPayload()),
+    });
+    const d = await r.json();
+    if (d.ok) {
+      closeDrawers();
+      showToast(t("savedOk"));
+      setTimeout(loadAll, 800);
+    } else {
+      const resEl = $("testResult");
+      resEl.className = "test-result err";
+      resEl.textContent = d.error || "Save failed";
+    }
+  });
+
+  // Init
+  applyTheme();
+  applyI18n();
+  syncModeButtons();
+  syncTabUI();
+  syncFlowUI();
+  loadAll();
+
+  // Lightweight polling: live status every 2s, summary every 10s
+  setInterval(() => {
+    if (!document.hidden) loadStatus().catch(() => {});
+  }, 2000);
+  setInterval(() => {
+    if (!document.hidden) {
+      loadSummary().catch(() => {});
+      if (state.tab === "hosts") loadHosts().catch(() => {});
+    }
+  }, 10000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+[
+  {
+    "match": ["GeoSite-CN", "GeoIP-CN"],
+    "label": "Domestic Direct (GeoSite/GeoIP CN)"
+  },
+  {
+    "match": ["MATCH"],
+    "label": "Fallback / Match"
+  },
+  {
+    "match": ["Category-Ads"],
+    "label": "Ads Block"
+  }
+]

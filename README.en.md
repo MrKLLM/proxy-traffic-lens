@@ -12,13 +12,12 @@ An ultra-lightweight local traffic analytics dashboard for **sing-box** and **Mi
   - Auto-probes common local controller ports (`20123`, `9090`, `9097`)
   - Read-only reference to an external `sing-box` JSON or `Mihomo` YAML config
   - In-app Settings drawer for manual controller & secret entry with live connection test
-- **Liquid Glass × Live Data-Flow UI**:
-  - Aurora light orbs, subtle architectural grid, and animated fiber-optic streams refracting behind frosted translucent glass cards (Crystal Light default + Deep Space Dark toggle)
-  - Instant Chinese / English language switch
-  - Floating frosted header with live connection status and 60s in-memory sparkline (zero disk writes)
-  - **Interactive 3-column Flow Sankey diagram** (`Total -> Direct / Proxy / Fallback / Blocked -> Top 6 Rules`) with animated stream pulses and click-to-drilldown nodes
-  - Custom calendar popover with data-availability dots (no native date input)
-  - **Day / 7D / 30D / Month** range switcher with multi-segment flow bar, **24h smooth gradient area chart**, rounded daily bar chart, **dual concentric rings**, and card-row lists
+- **Editorial Gallery Liquid Glass UI**:
+  - Warm pearl-ivory gallery canvas with diffused botanical jade, ultramarine, and ochre washes refracting behind translucent glass (Light default + Obsidian Dark toggle)
+  - **Serif display numerals** paired with clean sans `tabular-nums` data UI, instant Chinese / English switch
+  - Rock-steady 3-column floating header: **`Day / 7D / 30D / Month` pill stays dead-center with zero horizontal shift**, paired with an always-mounted date capsule & calendar popover
+  - **Unboxed hero + interactive Flow Prism stage**: massive serif total figure, spectrum flow bar, and half-screen **3-column Flow Sankey** with hover path spotlight and click-to-drilldown rules
+  - **Floating bottom frosted Dock** switching smoothly across `Flow Lens`, `Rules`, `Trends`, and `Domains`
 - **Rule Optimization & Export**:
   - Click any rule row to drill down into top domains, processes, and raw matching rule
   - One-click copy helpers for `Host`, `sing-box` JSON rule snippet, and `Mihomo` rule snippet
